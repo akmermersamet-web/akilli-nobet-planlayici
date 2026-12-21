@@ -1,0 +1,194 @@
+
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Akıllı Nöbet Planlayıcı</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5f9;color:#172033;font-family:Arial,sans-serif}
+header{background:#172554;color:white;padding:25px 18px}
+header h1{margin:0 0 8px;font-size:25px}
+header p{margin:0;color:#bfdbfe}
+main{max-width:900px;margin:auto;padding:16px}
+.card{background:white;padding:18px;border-radius:14px;margin-bottom:16px;box-shadow:0 3px 12px #0000000d}
+h2{font-size:18px;margin-top:0}
+label{display:block;font-size:14px;font-weight:bold;margin-top:12px}
+input,textarea{width:100%;padding:12px;margin-top:6px;border:1px solid #cbd5e1;border-radius:8px;font-size:15px}
+textarea{resize:vertical}
+button{background:#2563eb;color:white;border:0;border-radius:8px;padding:13px 16px;font-weight:bold;font-size:14px;cursor:pointer;margin-top:12px}
+button.secondary{background:#475569}
+button.green{background:#15803d}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{background:#eff6ff;padding:14px;border-radius:10px;text-align:center}
+.stat strong{display:block;font-size:23px;color:#1d4ed8}
+.stat span{font-size:12px;color:#475569}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:11px;border-bottom:1px solid #e2e8f0;text-align:left}
+th{background:#eff6ff}
+.note{font-size:12px;color:#64748b;line-height:1.5}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:480px){.stats{grid-template-columns:1fr 1fr}}
+@media print{button{display:none}body{background:white}.card{box-shadow:none}}
+</style>
+</head>
+<body>
+<header>
+<h1>📅 Akıllı Nöbet Planlayıcı</h1>
+<p>Personel yönetimi ve aylık nöbet çizelgesi</p>
+</header>
+
+<main>
+<div class="card">
+<h2>📊 Genel Bakış</h2>
+<div class="stats">
+<div class="stat"><strong id="personCount">0</strong><span>Personel</span></div>
+<div class="stat"><strong id="dutyCount">0</strong><span>Toplam nöbet</span></div>
+<div class="stat"><strong id="weekendCount">0</strong><span>Hafta sonu</span></div>
+</div>
+</div>
+
+<div class="card">
+<h2>👥 Personel Yönetimi</h2>
+<label>Personel isimleri (her satıra bir kişi)</label>
+<textarea id="staff" rows="8">Personel 1
+Personel 2
+Personel 3
+Personel 4
+Personel 5
+Personel 6
+Personel 7
+Personel 8
+Personel 9
+Personel 10
+Personel 11
+Personel 12
+Personel 13
+Personel 14
+Personel 15
+Personel 16
+Personel 17
+Personel 18
+Personel 19
+Personel 20</textarea>
+</div>
+
+<div class="card">
+<h2>⚙️ Aylık Planlama</h2>
+<label>Planlanacak ay</label>
+<input type="month" id="month">
+<label>İzinli personel ve tarihleri</label>
+<p class="note">Her satıra isim,GG.AA.YYYY yazın. Örnek: Personel 1,05.01.2027</p>
+<textarea id="leave" rows="4" placeholder="Personel 1,05.01.2027"></textarea>
+<button onclick="generate()">Aylık Nöbet Çizelgesi Oluştur</button>
+<p id="message" class="note"></p>
+</div>
+
+<div class="card">
+<h2>📅 Nöbet Listesi</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Tarih</th><th>Gün</th><th>Nöbetçi</th></tr></thead>
+<tbody id="schedule"></tbody>
+</table>
+</div>
+<div class="actions">
+<button class="green" onclick="exportCSV()">Excel'e Aktar</button>
+<button class="secondary" onclick="window.print()">PDF / Yazdır</button>
+</div>
+</div>
+
+<div class="card">
+<h2>📈 Personel Nöbet Dağılımı</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Personel</th><th>Toplam</th><th>Hafta sonu</th></tr></thead>
+<tbody id="stats"></tbody>
+</table>
+</div>
+</div>
+
+<p class="note">İlk sürüm: Her gün bir personel için 24 saatlik nöbet planı oluşturur. Çizelge kurum kuralları ve dinlenme süreleri bakımından yönetici tarafından kontrol edilmelidir.</p>
+</main>
+
+<script>
+let plan=[];
+
+const $=id=>document.getElementById(id);
+const now=new Date();
+$("month").value=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
+
+function safe(s){
+return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+function generate(){
+const names=[...new Set($("staff").value.split("\n").map(x=>x.trim()).filter(Boolean))];
+if(names.length<2){alert("En az iki personel girin.");return;}
+
+const [y,m]=($("month").value||"").split("-").map(Number);
+if(!y||!m){alert("Ay seçin.");return;}
+
+const leaves={};
+$("leave").value.split("\n").forEach(line=>{
+const p=line.split(",");
+if(p.length!==2)return;
+const d=p[1].trim().split(".");
+if(d.length!==3)return;
+const date=d[2]+"-"+d[1].padStart(2,"0")+"-"+d[0].padStart(2,"0");
+(leaves[date]??=[]).push(p[0].trim().toLocaleLowerCase("tr-TR"));
+});
+
+const total=Object.fromEntries(names.map(n=>[n,0]));
+const weekends=Object.fromEntries(names.map(n=>[n,0]));
+const result=[];
+let previous="";
+
+for(let day=1;day<=new Date(y,m,0).getDate();day++){
+const date=y+"-"+String(m).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+const dt=new Date(y,m-1,day);
+const weekend=dt.getDay()===0||dt.getDay()===6;
+let candidates=names.filter(n=>
+!(leaves[date]||[]).includes(n.toLocaleLowerCase("tr-TR"))&&n!==previous
+);
+if(!candidates.length){
+candidates=names.filter(n=>!(leaves[date]||[]).includes(n.toLocaleLowerCase("tr-TR")));
+}
+if(!candidates.length){
+alert(date+" için uygun personel bulunamadı. İzinleri kontrol edin.");
+return;
+}
+candidates.sort((a,b)=>
+(total[a]+(weekend?weekends[a]*0.35:0))-
+(total[b]+(weekend?weekends[b]*0.35:0))
+);
+const chosen=candidates[0];
+total[chosen]++;
+if(weekend)weekends[chosen]++;
+previous=chosen;
+result.push({date,day:["Pazar","Pazartesi","Salı","Çarşamba","Perşembe","Cuma","Cumartesi"][dt.getDay()],name:chosen,weekend});
+}
+
+plan=result;
+$("schedule").innerHTML=plan.map(p=>`<tr><td>${p.date.split("-").reverse().join(".")}</td><td>${p.day}</td><td>${safe(p.name)}</td></tr>`).join("");
+$("stats").innerHTML=names.map(n=>`<tr><td>${safe(n)}</td><td>${total[n]}</td><td>${weekends[n]}</td></tr>`).join("");
+$("personCount").textContent=names.length;
+$("dutyCount").textContent=plan.length;
+$("weekendCount").textContent=plan.filter(p=>p.weekend).length;
+$("message").textContent="Çizelge oluşturuldu. Lütfen kurum kurallarına göre kontrol edin.";
+}
+
+function exportCSV(){
+if(!plan.length){alert("Önce çizelge oluşturun.");return;}
+const rows=[["Tarih","Gün","Nöbetçi"],...plan.map(p=>[p.date,p.day,p.name])];
+const csv="\uFEFF"+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(";")).join("\r\n");
+const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+const a=document.createElement("a");
+a.href=url;a.download="nobet-cizelgesi.csv";a.click();
+URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
